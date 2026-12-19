@@ -102,7 +102,7 @@ final class SpotifyService {
                 artistName = truncate(parts[1], maxLength: 35)
                 albumName = truncate(parts[2], maxLength: 35)
                 duration = (Double(parts[3]) ?? 0) / 1_000.0
-                artworkURL = URL(string: parts[4])
+                artworkURL = Self.artworkURL(from: parts[4])
                 position = Double(parts[5]) ?? 0
                 if parts.count >= 8 {
                     isShuffling = parts[6].trimmingCharacters(in: .whitespaces) == "true"
@@ -115,12 +115,22 @@ final class SpotifyService {
         }
     }
 
+    /// Artwork is fetched for the popup image and the background color, so only https URLs are
+    /// kept. Other schemes (file:, http:) are treated as no artwork.
+    static func artworkURL(from string: String) -> URL? {
+        guard let url = URL(string: string),
+            url.scheme?.lowercased() == "https",
+            url.host?.isEmpty == false
+        else { return nil }
+        return url
+    }
+
     private func fetchArtworkURL() {
         Task {
             do {
                 let result = try await ShellCommand
                     .run("osascript", arguments: ["-e", "tell application \"Spotify\" to get artwork url of current track"])
-                artworkURL = URL(string: result)
+                artworkURL = Self.artworkURL(from: result)
             } catch {
                 logger.debug("fetchArtworkURL failed: \(error.localizedDescription)")
             }
