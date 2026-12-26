@@ -12,12 +12,18 @@ public final class SpotifyWidget: StatusBarWidget {
     public var sfSymbolName: String { "music.note" }
     public var preferredSettingsSize: CGSize? { CGSize(width: 300, height: 300) }
 
-    private let service = SpotifyService()
+    private let service: SpotifyService
     private let settings = SpotifySettings()
     private let colorStore = ArtworkColorStore()
-    private var popupPanel: PopupPanel?
+    private(set) var popupPanel: PopupPanel?
 
-    public init() {}
+    public convenience init() {
+        self.init(service: SpotifyService())
+    }
+
+    init(service: SpotifyService) {
+        self.service = service
+    }
 
     public func start() {
         service.start()
@@ -100,7 +106,7 @@ public final class SpotifyWidget: StatusBarWidget {
         .formStyle(.grouped)
     }
 
-    private func togglePopup() {
+    func togglePopup() {
         if popupPanel?.isVisible == true {
             popupPanel?.hidePopup()
         } else {
@@ -121,11 +127,16 @@ public final class SpotifyWidget: StatusBarWidget {
             return
         }
 
-        service.fetchTrackInfo()
-        service.startPositionPolling()
-
         let content = SpotifyPopupContent(service: service, settings: settings, colorStore: colorStore)
         popupPanel?.showPopup(relativeTo: barFrame, on: screen, content: content)
+
+        // The panel ignores the call right after a hide, which is how a click on the widget closes the
+        // popup. `onHide` does not follow then, so polling must not start.
+        guard popupPanel?.isVisible == true else {
+            return
+        }
+        service.fetchTrackInfo()
+        service.startPositionPolling()
     }
 }
 
