@@ -8,6 +8,8 @@ private let logger = Logger(subsystem: "com.statusbar", category: "SpotifyServic
 @MainActor
 @Observable
 final class SpotifyService {
+    typealias ScriptRunner = @Sendable (String) async throws -> String
+
     var isPlaying = false
     var trackName = ""
     var artistName = ""
@@ -21,6 +23,17 @@ final class SpotifyService {
     private var observer: NSObjectProtocol?
     private var positionTimer: Timer?
     private var isFetchingPosition = false
+    private let runScript: ScriptRunner
+    private let pollInterval: TimeInterval
+
+    /// Tests pass their own runner so that they do not talk to Spotify.
+    init(
+        pollInterval: TimeInterval = 1,
+        runScript: @escaping ScriptRunner = { try await ShellCommand.run("osascript", arguments: ["-e", $0]) }
+    ) {
+        self.pollInterval = pollInterval
+        self.runScript = runScript
+    }
 
     func start() {
         observer = DistributedNotificationCenter.default().addObserver(
@@ -88,7 +101,7 @@ final class SpotifyService {
                     end if
                 end tell
                 """
-                let result = try await ShellCommand.run("osascript", arguments: ["-e", script])
+                let result = try await runScript(script)
                 if result == "NOT_PLAYING" {
                     isPlaying = false
                     return
@@ -128,8 +141,7 @@ final class SpotifyService {
     private func fetchArtworkURL() {
         Task {
             do {
-                let result = try await ShellCommand
-                    .run("osascript", arguments: ["-e", "tell application \"Spotify\" to get artwork url of current track"])
+                let result = try await runScript("tell application \"Spotify\" to get artwork url of current track")
                 artworkURL = Self.artworkURL(from: result)
             } catch {
                 logger.debug("fetchArtworkURL failed: \(error.localizedDescription)")
@@ -138,7 +150,9 @@ final class SpotifyService {
     }
 
     func startPositionPolling() {
-        positionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        // A timer that loses its reference here could never be stopped.
+        stopPositionPolling()
+        positionTimer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.fetchPosition()
             }
@@ -156,7 +170,7 @@ final class SpotifyService {
         Task {
             defer { isFetchingPosition = false }
             do {
-                let result = try await ShellCommand.run("osascript", arguments: ["-e", "tell application \"Spotify\" to get player position"])
+                let result = try await runScript("tell application \"Spotify\" to get player position")
                 position = Double(result) ?? position
             } catch {
                 logger.debug("fetchPosition failed: \(error.localizedDescription)")
@@ -167,7 +181,7 @@ final class SpotifyService {
     func playPause() {
         Task {
             do {
-                _ = try await ShellCommand.run("osascript", arguments: ["-e", "tell application \"Spotify\" to playpause"])
+                _ = try await runScript("tell application \"Spotify\" to playpause")
             } catch {
                 logger.debug("playPause failed: \(error.localizedDescription)")
             }
@@ -177,7 +191,7 @@ final class SpotifyService {
     func nextTrack() {
         Task {
             do {
-                _ = try await ShellCommand.run("osascript", arguments: ["-e", "tell application \"Spotify\" to play next track"])
+                _ = try await runScript("tell application \"Spotify\" to play next track")
             } catch {
                 logger.debug("nextTrack failed: \(error.localizedDescription)")
             }
@@ -187,7 +201,7 @@ final class SpotifyService {
     func previousTrack() {
         Task {
             do {
-                _ = try await ShellCommand.run("osascript", arguments: ["-e", "tell application \"Spotify\" to play previous track"])
+                _ = try await runScript("tell application \"Spotify\" to play previous track")
             } catch {
                 logger.debug("previousTrack failed: \(error.localizedDescription)")
             }
@@ -198,7 +212,7 @@ final class SpotifyService {
         isShuffling.toggle()
         Task {
             do {
-                _ = try await ShellCommand.run("osascript", arguments: ["-e", "tell application \"Spotify\" to set shuffling to not shuffling"])
+                _ = try await runScript("tell application \"Spotify\" to set shuffling to not shuffling")
             } catch {
                 logger.debug("toggleShuffle failed: \(error.localizedDescription)")
             }
@@ -215,7 +229,7 @@ final class SpotifyService {
             guard !Task.isCancelled else { return }
             let pos = Int(position)
             do {
-                _ = try await ShellCommand.run("osascript", arguments: ["-e", "tell application \"Spotify\" to set player position to \(pos)"])
+                _ = try await runScript("tell application \"Spotify\" to set player position to \(pos)")
             } catch {
                 logger.debug("seekTo failed: \(error.localizedDescription)")
             }
@@ -226,7 +240,7 @@ final class SpotifyService {
         isRepeating.toggle()
         Task {
             do {
-                _ = try await ShellCommand.run("osascript", arguments: ["-e", "tell application \"Spotify\" to set repeating to not repeating"])
+                _ = try await runScript("tell application \"Spotify\" to set repeating to not repeating")
             } catch {
                 logger.debug("toggleRepeat failed: \(error.localizedDescription)")
             }
